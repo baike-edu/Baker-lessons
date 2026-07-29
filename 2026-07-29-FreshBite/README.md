@@ -4,7 +4,7 @@
 ## Today's files｜今日材料
 
 - **FreshBite FY2026 Review** — financial-statement analysis and executive readout; continue below.
-- **[Ledger Normalizer](ledger-normalizer/README.md)** — convert informal TXT transaction notes into linked statements and API-ready JSON.
+- **[Ledger Normalizer](../2026-07-29-Ledger/README.md)** — convert informal TXT transaction notes into linked statements and API-ready JSON.
 
 ## Background｜背景
 

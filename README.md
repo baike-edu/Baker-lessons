@@ -2,6 +2,5 @@
 
 ## 2026-07-29
 
-Start with [`2026-07-29/README.md`](2026-07-29/README.md).
-
-Today's work includes the FreshBite FY2026 financial review and a Python-based [Ledger Normalizer](2026-07-29/ledger-normalizer/README.md) that converts informal transaction notes into three linked statements and JSON.
+- [`2026-07-29-FreshBite`](2026-07-29-FreshBite/README.md) — financial review and executive readout
+- [`2026-07-29-Ledger`](2026-07-29-Ledger/README.md) — TXT-to-financial-statements system build

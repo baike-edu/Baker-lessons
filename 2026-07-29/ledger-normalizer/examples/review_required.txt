@@ -1,4 +1,0 @@
-# The first line is supported. The second must be reviewed by a human.
-Owner invested 25,000 cash
-Bought some computers at a good price
-
