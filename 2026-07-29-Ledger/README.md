@@ -25,5 +25,4 @@ Then follow [`BUILD-GUIDE.md`](BUILD-GUIDE.md).
 - `starter.py` — minimal starting code
 - `BUILD-GUIDE.md` — build stages, accounting requirements, and completion checks
 
-Use only Python's standard library for the first version. Do not silently discard or guess an unsupported line.
 
