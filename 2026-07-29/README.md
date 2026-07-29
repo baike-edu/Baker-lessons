@@ -1,6 +1,11 @@
 # FreshBite FY2026 Review
 # FreshBite FY2026 财务审阅
 
+## Today's files｜今日材料
+
+- **FreshBite FY2026 Review** — financial-statement analysis and executive readout; continue below.
+- **[Ledger Normalizer](ledger-normalizer/README.md)** — convert informal TXT transaction notes into linked statements and API-ready JSON.
+
 ## Background｜背景
 
 It is 9:05 a.m. on your first week as an analyst. **FreshBite Kitchens**, a fast-growing food-service company, has just closed FY2026. Revenue and profit increased, but cash fell from $10m to $4m. The CEO wants an answer before the 11:00 a.m. management meeting.
