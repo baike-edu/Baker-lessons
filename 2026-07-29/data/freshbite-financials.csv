@@ -1,0 +1,36 @@
+Statement,Line Item,FY2025,FY2026,Unit
+Income Statement,Revenue,120,150,USDm
+Income Statement,COGS,-72,-90,USDm
+Income Statement,Operating expenses excluding D&A,-25,-32,USDm
+Income Statement,Depreciation and amortization,-5,-6,USDm
+Income Statement,EBIT,18,22,USDm
+Income Statement,Interest expense,-3,-4,USDm
+Income Statement,Tax expense,-3,-4,USDm
+Income Statement,Net Income,12,14,USDm
+Balance Sheet,Cash,10,4,USDm
+Balance Sheet,Accounts receivable,18,32,USDm
+Balance Sheet,Inventory,12,18,USDm
+Balance Sheet,Net PPE,40,58,USDm
+Balance Sheet,Total Assets,80,112,USDm
+Balance Sheet,Accounts payable,10,13,USDm
+Balance Sheet,Debt,25,45,USDm
+Balance Sheet,Other operating liabilities,5,6,USDm
+Balance Sheet,Total Liabilities,40,64,USDm
+Balance Sheet,Shareholders' Equity,40,48,USDm
+Balance Sheet,Total Liabilities and Equity,80,112,USDm
+Cash Flow Statement,Net Income,,14,USDm
+Cash Flow Statement,Depreciation and amortization add-back,,6,USDm
+Cash Flow Statement,Increase in accounts receivable,,-14,USDm
+Cash Flow Statement,Increase in inventory,,-6,USDm
+Cash Flow Statement,Increase in accounts payable,,3,USDm
+Cash Flow Statement,Increase in other operating liabilities,,1,USDm
+Cash Flow Statement,Cash flow from operations,,4,USDm
+Cash Flow Statement,Capital expenditures,,-24,USDm
+Cash Flow Statement,Cash flow from investing,,-24,USDm
+Cash Flow Statement,New debt raised,,20,USDm
+Cash Flow Statement,Dividends paid,,-6,USDm
+Cash Flow Statement,Cash flow from financing,,14,USDm
+Cash Flow Statement,Net change in cash,,-6,USDm
+Cash Flow Statement,Beginning cash,,10,USDm
+Cash Flow Statement,Ending cash,,4,USDm
+
