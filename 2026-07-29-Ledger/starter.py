@@ -373,6 +373,143 @@ def net_ppe_balance(ledger):
     return ledger["PPE"] - ledger["Accumulated Depreciation"]
 
 
+def build_income_statement(preclosing_ledger):
+    """Build an Income Statement from unclosed revenue and expense balances."""
+    revenue = preclosing_ledger["Revenue"]
+    depreciation_expense = preclosing_ledger["Depreciation Expense"]
+    interest_expense = preclosing_ledger["Interest Expense"]
+    total_expenses = depreciation_expense + interest_expense
+    return {
+        "revenue": revenue,
+        "depreciation_expense": depreciation_expense,
+        "interest_expense": interest_expense,
+        "total_expenses": total_expenses,
+        "net_income": revenue - total_expenses,
+    }
+
+
+def build_balance_sheet(closed_ledger):
+    """Build a Balance Sheet from permanent, post-closing balances."""
+    net_ppe = net_ppe_balance(closed_ledger)
+    total_assets = (
+        closed_ledger["Cash"]
+        + closed_ledger["Accounts Receivable"]
+        + net_ppe
+    )
+    total_liabilities = closed_ledger["Debt"]
+    total_equity = (
+        closed_ledger["Contributed Capital"]
+        + closed_ledger["Retained Earnings"]
+    )
+    return {
+        "assets": {
+            "cash": closed_ledger["Cash"],
+            "accounts_receivable": closed_ledger["Accounts Receivable"],
+            "ppe": closed_ledger["PPE"],
+            "accumulated_depreciation": closed_ledger[
+                "Accumulated Depreciation"
+            ],
+            "net_ppe": net_ppe,
+        },
+        "total_assets": total_assets,
+        "liabilities": {
+            "debt": closed_ledger["Debt"],
+        },
+        "total_liabilities": total_liabilities,
+        "equity": {
+            "contributed_capital": closed_ledger["Contributed Capital"],
+            "retained_earnings": closed_ledger["Retained Earnings"],
+        },
+        "total_equity": total_equity,
+        "total_liabilities_and_equity": total_liabilities + total_equity,
+    }
+
+
+def _cash_effect(journal_entry):
+    """Return the exact signed change in Cash caused by one journal entry."""
+    cash_change = Decimal("0")
+    for posting in journal_entry["debits"]:
+        if posting["account"] == "Cash":
+            cash_change += _as_decimal(posting["amount"])
+    for posting in journal_entry["credits"]:
+        if posting["account"] == "Cash":
+            cash_change -= _as_decimal(posting["amount"])
+    return cash_change
+
+
+def build_cash_flow_statement(transactions, ending_cash):
+    """Classify every supported transaction's cash effect by activity."""
+    cash_flows = {
+        "customer_collections": Decimal("0"),
+        "interest_paid": Decimal("0"),
+        "equipment_purchase": Decimal("0"),
+        "owner_investment": Decimal("0"),
+        "debt_borrowing": Decimal("0"),
+    }
+    line_item_for_type = {
+        "revenue_mixed": "customer_collections",
+        "interest_paid": "interest_paid",
+        "equipment_purchase_cash": "equipment_purchase",
+        "owner_investment": "owner_investment",
+        "debt_borrowing": "debt_borrowing",
+    }
+
+    for transaction in transactions:
+        line_item = line_item_for_type.get(transaction["type"])
+        cash_change = _cash_effect(transaction["journal_entry"])
+        if line_item is None:
+            if cash_change != 0:
+                raise ValueError(
+                    f"unclassified cash movement: {transaction['type']}"
+                )
+            continue
+        cash_flows[line_item] += cash_change
+
+    net_operating = (
+        cash_flows["customer_collections"] + cash_flows["interest_paid"]
+    )
+    net_investing = cash_flows["equipment_purchase"]
+    net_financing = (
+        cash_flows["owner_investment"] + cash_flows["debt_borrowing"]
+    )
+    net_change = net_operating + net_investing + net_financing
+    beginning_cash = ending_cash - net_change
+
+    return {
+        "operating_activities": {
+            "customer_collections": cash_flows["customer_collections"],
+            "interest_paid": cash_flows["interest_paid"],
+            "net_cash_from_operating_activities": net_operating,
+        },
+        "investing_activities": {
+            "equipment_purchase": cash_flows["equipment_purchase"],
+            "net_cash_from_investing_activities": net_investing,
+        },
+        "financing_activities": {
+            "owner_investment": cash_flows["owner_investment"],
+            "debt_borrowing": cash_flows["debt_borrowing"],
+            "net_cash_from_financing_activities": net_financing,
+        },
+        "beginning_cash": beginning_cash,
+        "net_change_in_cash": net_change,
+        "ending_cash": ending_cash,
+    }
+
+
+def build_financial_statements(transactions, closed_ledger):
+    """Build three linked financial statements from posted transactions."""
+    preclosing_ledger = calculate_account_balances(
+        transactions, close_accounts=False
+    )
+    return {
+        "income_statement": build_income_statement(preclosing_ledger),
+        "balance_sheet": build_balance_sheet(closed_ledger),
+        "cash_flow_statement": build_cash_flow_statement(
+            transactions, closed_ledger["Cash"]
+        ),
+    }
+
+
 def _json_decimal(value):
     """Convert exact internal amounts only at the JSON output boundary."""
     if isinstance(value, Decimal):
@@ -449,14 +586,18 @@ def build_incomplete_payload(lines):
 
     ready_for_statements = not unparsed_lines and not journal_entry_errors
     ledger = calculate_account_balances(transactions) if ready_for_statements else {}
+    statements = (
+        build_financial_statements(transactions, ledger)
+        if ready_for_statements
+        else _empty_statements()
+    )
     return {
         "schema_version": "1.0",
         "status": "ready" if ready_for_statements else "review_required",
         "transactions": transactions,
         "unparsed_lines": unparsed_lines,
         "ledger": ledger,
-        # Stage 5 may populate these only when ready_for_statements is true.
-        "statements": _empty_statements(),
+        "statements": statements,
         "reconciliations": {},
     }
 
