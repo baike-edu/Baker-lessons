@@ -510,6 +510,149 @@ def build_financial_statements(transactions, closed_ledger):
     }
 
 
+def _formula_check(left_value, right_value, supporting_numbers):
+    """Return a consistent reconciliation result for a two-sided formula."""
+    difference = left_value - right_value
+    return {
+        "pass": difference == 0,
+        "difference": difference,
+        "supporting_numbers": supporting_numbers,
+    }
+
+
+def reconcile_journal_entries(transactions):
+    """Prove that debits equal credits for every posted transaction."""
+    transaction_checks = []
+    total_debits = Decimal("0")
+    total_credits = Decimal("0")
+    total_absolute_difference = Decimal("0")
+
+    for transaction in transactions:
+        journal_entry = transaction["journal_entry"]
+        debit_total = sum(
+            (
+                _as_decimal(posting["amount"])
+                for posting in journal_entry["debits"]
+            ),
+            Decimal("0"),
+        )
+        credit_total = sum(
+            (
+                _as_decimal(posting["amount"])
+                for posting in journal_entry["credits"]
+            ),
+            Decimal("0"),
+        )
+        difference = debit_total - credit_total
+        transaction_checks.append(
+            {
+                "transaction_id": transaction["id"],
+                "pass": difference == 0,
+                "difference": difference,
+                "debits": debit_total,
+                "credits": credit_total,
+            }
+        )
+        total_debits += debit_total
+        total_credits += credit_total
+        total_absolute_difference += abs(difference)
+
+    return {
+        "pass": all(check["pass"] for check in transaction_checks),
+        "difference": total_absolute_difference,
+        "supporting_numbers": {
+            "total_debits": total_debits,
+            "total_credits": total_credits,
+            "transaction_checks": transaction_checks,
+        },
+    }
+
+
+def build_reconciliations(transactions, statements):
+    """Run the accounting equation, cash, indirect CFO, and journal checks."""
+    income_statement = statements["income_statement"]
+    balance_sheet = statements["balance_sheet"]
+    cash_flow_statement = statements["cash_flow_statement"]
+
+    total_assets = balance_sheet["total_assets"]
+    total_liabilities_and_equity = balance_sheet[
+        "total_liabilities_and_equity"
+    ]
+    balance_sheet_check = _formula_check(
+        total_assets,
+        total_liabilities_and_equity,
+        {
+            "total_assets": total_assets,
+            "total_liabilities": balance_sheet["total_liabilities"],
+            "total_equity": balance_sheet["total_equity"],
+            "total_liabilities_and_equity": total_liabilities_and_equity,
+        },
+    )
+
+    beginning_cash = cash_flow_statement["beginning_cash"]
+    operating_cash_flow = cash_flow_statement["operating_activities"][
+        "net_cash_from_operating_activities"
+    ]
+    investing_cash_flow = cash_flow_statement["investing_activities"][
+        "net_cash_from_investing_activities"
+    ]
+    financing_cash_flow = cash_flow_statement["financing_activities"][
+        "net_cash_from_financing_activities"
+    ]
+    ending_cash = cash_flow_statement["ending_cash"]
+    expected_ending_cash = (
+        beginning_cash
+        + operating_cash_flow
+        + investing_cash_flow
+        + financing_cash_flow
+    )
+    cash_check = _formula_check(
+        ending_cash,
+        expected_ending_cash,
+        {
+            "ending_cash": ending_cash,
+            "beginning_cash": beginning_cash,
+            "operating_cash_flow": operating_cash_flow,
+            "investing_cash_flow": investing_cash_flow,
+            "financing_cash_flow": financing_cash_flow,
+            "expected_ending_cash": expected_ending_cash,
+        },
+    )
+
+    beginning_accounts_receivable = Decimal("0")
+    ending_accounts_receivable = balance_sheet["assets"][
+        "accounts_receivable"
+    ]
+    increase_in_accounts_receivable = (
+        ending_accounts_receivable - beginning_accounts_receivable
+    )
+    net_income = income_statement["net_income"]
+    depreciation = income_statement["depreciation_expense"]
+    expected_operating_cash_flow = (
+        net_income + depreciation - increase_in_accounts_receivable
+    )
+    operating_cash_flow_check = _formula_check(
+        operating_cash_flow,
+        expected_operating_cash_flow,
+        {
+            "operating_cash_flow": operating_cash_flow,
+            "net_income": net_income,
+            "depreciation": depreciation,
+            "beginning_accounts_receivable": beginning_accounts_receivable,
+            "ending_accounts_receivable": ending_accounts_receivable,
+            "increase_in_accounts_receivable": increase_in_accounts_receivable,
+            "expected_operating_cash_flow": expected_operating_cash_flow,
+        },
+    )
+
+    return {
+        "assets_equal_liabilities_and_equity": balance_sheet_check,
+        "ending_cash_reconciliation": cash_check,
+        "operating_cash_flow_reconciliation": operating_cash_flow_check,
+        "journal_entries_balanced": reconcile_journal_entries(transactions),
+    }
+
+
 def _json_decimal(value):
     """Convert exact internal amounts only at the JSON output boundary."""
     if isinstance(value, Decimal):
@@ -591,14 +734,23 @@ def build_incomplete_payload(lines):
         if ready_for_statements
         else _empty_statements()
     )
+    reconciliations = (
+        build_reconciliations(transactions, statements)
+        if ready_for_statements
+        else {}
+    )
+    reconciliations_pass = all(
+        check["pass"] for check in reconciliations.values()
+    )
+    payload_ready = ready_for_statements and reconciliations_pass
     return {
         "schema_version": "1.0",
-        "status": "ready" if ready_for_statements else "review_required",
+        "status": "ready" if payload_ready else "review_required",
         "transactions": transactions,
         "unparsed_lines": unparsed_lines,
         "ledger": ledger,
         "statements": statements,
-        "reconciliations": {},
+        "reconciliations": reconciliations,
     }
 
 
