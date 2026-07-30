@@ -37,6 +37,47 @@ SUPPORTED_TYPES = {
     "interest_paid",
 }
 
+CHART_OF_ACCOUNTS = {
+    "Cash": "asset",
+    "Accounts Receivable": "asset",
+    "PPE": "asset",
+    "Debt": "liability",
+    "Contributed Capital": "equity",
+    "Revenue": "revenue",
+    "Depreciation Expense": "expense",
+    "Interest Expense": "expense",
+    "Accumulated Depreciation": "contra_asset",
+}
+
+# Each rule is (journal side, approved account, normalized amount field).
+TRANSACTION_POSTING_RULES = {
+    "owner_investment": (
+        ("debits", "Cash", "total"),
+        ("credits", "Contributed Capital", "total"),
+    ),
+    "equipment_purchase_cash": (
+        ("debits", "PPE", "total"),
+        ("credits", "Cash", "total"),
+    ),
+    "revenue_mixed": (
+        ("debits", "Cash", "cash"),
+        ("debits", "Accounts Receivable", "accounts_receivable"),
+        ("credits", "Revenue", "total"),
+    ),
+    "depreciation": (
+        ("debits", "Depreciation Expense", "total"),
+        ("credits", "Accumulated Depreciation", "total"),
+    ),
+    "debt_borrowing": (
+        ("debits", "Cash", "total"),
+        ("credits", "Debt", "total"),
+    ),
+    "interest_paid": (
+        ("debits", "Interest Expense", "total"),
+        ("credits", "Cash", "total"),
+    ),
+}
+
 
 def remove_date(text):
     """Strip one leading date prefix without changing dates elsewhere."""
@@ -186,9 +227,84 @@ def validate_transaction(transaction):
     return _validation_error(transaction) is None
 
 
+def create_journal_entry(transaction):
+    """Create debit and credit postings from fixed, approved account rules."""
+    if not validate_transaction(transaction):
+        raise ValueError("cannot post an invalid transaction")
+
+    transaction_type = transaction["type"]
+    rules = TRANSACTION_POSTING_RULES.get(transaction_type)
+    if rules is None:
+        raise ValueError(f"no posting rule for {transaction_type}")
+
+    journal_entry = {"debits": [], "credits": []}
+    for side, account, amount_field in rules:
+        if account not in CHART_OF_ACCOUNTS:
+            raise ValueError(f"unapproved account: {account}")
+
+        amount = transaction["amounts"].get(amount_field)
+        decimal_amount = _as_decimal(amount)
+        if decimal_amount is None or decimal_amount < 0:
+            raise ValueError(f"invalid posting amount: {amount_field}")
+        if decimal_amount == 0:
+            continue
+
+        journal_entry[side].append(
+            {
+                "account": account,
+                "amount": amount,
+            }
+        )
+
+    return journal_entry
+
+
+def _journal_entry_error(journal_entry):
+    if not isinstance(journal_entry, dict):
+        return "invalid_journal_entry"
+
+    totals = {}
+    for side in ("debits", "credits"):
+        postings = journal_entry.get(side)
+        if not isinstance(postings, list) or not postings:
+            return f"missing_{side}"
+
+        side_total = Decimal("0")
+        for posting in postings:
+            if not isinstance(posting, dict):
+                return "invalid_posting"
+            if posting.get("account") not in CHART_OF_ACCOUNTS:
+                return "unapproved_account"
+
+            amount = _as_decimal(posting.get("amount"))
+            if amount is None or amount <= 0:
+                return "invalid_posting_amount"
+            side_total += amount
+
+        totals[side] = side_total
+
+    if totals["debits"] != totals["credits"]:
+        return "unbalanced_journal_entry"
+    return None
+
+
+def validate_journal_entry(journal_entry):
+    """Return whether postings use approved accounts and balance exactly."""
+    return _journal_entry_error(journal_entry) is None
+
+
+def _empty_statements():
+    return {
+        "income_statement": {},
+        "balance_sheet": {},
+        "cash_flow_statement": {},
+    }
+
+
 def build_incomplete_payload(lines):
     transactions = []
     unparsed_lines = []
+    journal_entry_errors = []
 
     for line_number, raw_line in enumerate(lines, start=1):
         text = raw_line.strip()
@@ -228,18 +344,30 @@ def build_incomplete_payload(lines):
             )
             continue
 
+        try:
+            journal_entry = create_journal_entry(transaction)
+            journal_error = _journal_entry_error(journal_entry)
+        except (KeyError, TypeError, ValueError) as error:
+            journal_entry = None
+            journal_error = str(error)
+
+        if journal_error is not None:
+            transaction["requires_review"] = True
+            transaction["review_reason"] = journal_error
+            journal_entry_errors.append(transaction["id"])
+        else:
+            transaction["journal_entry"] = journal_entry
+
         transactions.append(transaction)
 
+    ready_for_statements = not unparsed_lines and not journal_entry_errors
     return {
         "schema_version": "1.0",
-        "status": "review_required" if unparsed_lines else "ready",
+        "status": "ready" if ready_for_statements else "review_required",
         "transactions": transactions,
         "unparsed_lines": unparsed_lines,
-        "statements": {
-            "income_statement": {},
-            "balance_sheet": {},
-            "cash_flow_statement": {},
-        },
+        # Stage 5 may populate these only when ready_for_statements is true.
+        "statements": _empty_statements(),
         "reconciliations": {},
     }
 
