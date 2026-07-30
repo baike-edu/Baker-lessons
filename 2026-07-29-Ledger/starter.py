@@ -43,11 +43,15 @@ CHART_OF_ACCOUNTS = {
     "PPE": "asset",
     "Debt": "liability",
     "Contributed Capital": "equity",
+    "Retained Earnings": "equity",
     "Revenue": "revenue",
     "Depreciation Expense": "expense",
     "Interest Expense": "expense",
     "Accumulated Depreciation": "contra_asset",
 }
+
+DEBIT_NORMAL_ACCOUNT_TYPES = {"asset", "expense"}
+TEMPORARY_ACCOUNT_TYPES = {"revenue", "expense"}
 
 # Each rule is (journal side, approved account, normalized amount field).
 TRANSACTION_POSTING_RULES = {
@@ -293,6 +297,89 @@ def validate_journal_entry(journal_entry):
     return _journal_entry_error(journal_entry) is None
 
 
+def create_ledger():
+    """Return an empty ledger whose balances use each account's normal side."""
+    return {account: Decimal("0") for account in CHART_OF_ACCOUNTS}
+
+
+def apply_posting(ledger, side, posting):
+    """Apply one debit or credit to a normal-balance ledger in place."""
+    if side not in ("debits", "credits"):
+        raise ValueError(f"invalid posting side: {side}")
+    if not isinstance(posting, dict):
+        raise ValueError("invalid posting")
+
+    account = posting.get("account")
+    if account not in CHART_OF_ACCOUNTS or account not in ledger:
+        raise ValueError(f"unapproved account: {account}")
+
+    amount = _as_decimal(posting.get("amount"))
+    if amount is None or amount <= 0:
+        raise ValueError("invalid posting amount")
+
+    account_type = CHART_OF_ACCOUNTS[account]
+    debit_increases = account_type in DEBIT_NORMAL_ACCOUNT_TYPES
+    posting_increases = (side == "debits") == debit_increases
+    ledger[account] += amount if posting_increases else -amount
+
+
+def apply_journal_entry(ledger, journal_entry):
+    """Validate and apply one complete double-entry journal entry."""
+    journal_error = _journal_entry_error(journal_entry)
+    if journal_error is not None:
+        raise ValueError(journal_error)
+
+    for side in ("debits", "credits"):
+        for posting in journal_entry[side]:
+            apply_posting(ledger, side, posting)
+
+
+def close_temporary_accounts(ledger):
+    """Close revenue and expenses into Retained Earnings in place."""
+    for account, account_type in CHART_OF_ACCOUNTS.items():
+        if account_type not in TEMPORARY_ACCOUNT_TYPES:
+            continue
+
+        balance = ledger[account]
+        ledger["Retained Earnings"] += (
+            balance if account_type == "revenue" else -balance
+        )
+        ledger[account] = Decimal("0")
+
+
+def calculate_account_balances(transactions, close_accounts=True):
+    """Post every transaction and return exact Decimal account balances."""
+    entries = []
+    for transaction in transactions:
+        if not isinstance(transaction, dict):
+            raise ValueError("invalid transaction")
+        journal_entry = transaction.get("journal_entry")
+        journal_error = _journal_entry_error(journal_entry)
+        if journal_error is not None:
+            raise ValueError(journal_error)
+        entries.append(journal_entry)
+
+    ledger = create_ledger()
+    for journal_entry in entries:
+        apply_journal_entry(ledger, journal_entry)
+
+    if close_accounts:
+        close_temporary_accounts(ledger)
+    return ledger
+
+
+def net_ppe_balance(ledger):
+    """Return PPE net of its accumulated depreciation contra-account."""
+    return ledger["PPE"] - ledger["Accumulated Depreciation"]
+
+
+def _json_decimal(value):
+    """Convert exact internal amounts only at the JSON output boundary."""
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else float(value)
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+
+
 def _empty_statements():
     return {
         "income_statement": {},
@@ -361,11 +448,13 @@ def build_incomplete_payload(lines):
         transactions.append(transaction)
 
     ready_for_statements = not unparsed_lines and not journal_entry_errors
+    ledger = calculate_account_balances(transactions) if ready_for_statements else {}
     return {
         "schema_version": "1.0",
         "status": "ready" if ready_for_statements else "review_required",
         "transactions": transactions,
         "unparsed_lines": unparsed_lines,
+        "ledger": ledger,
         # Stage 5 may populate these only when ready_for_statements is true.
         "statements": _empty_statements(),
         "reconciliations": {},
@@ -377,7 +466,14 @@ def main():
     parser.add_argument("input", type=Path)
     args = parser.parse_args()
     lines = args.input.read_text(encoding="utf-8").splitlines()
-    print(json.dumps(build_incomplete_payload(lines), ensure_ascii=False, indent=2))
+    print(
+        json.dumps(
+            build_incomplete_payload(lines),
+            ensure_ascii=False,
+            indent=2,
+            default=_json_decimal,
+        )
+    )
 
 
 if __name__ == "__main__":
